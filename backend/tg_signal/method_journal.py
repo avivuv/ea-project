@@ -3,7 +3,7 @@ Jurnal trading metode non-Telegram (Swing Donchian, Trend MA Cross, SMC Top-Down
 
 Sumber:
 - Trade: histori deal & order MT5 per magic (entry, SL/TP awal, exit, alasan tutup, USD, R, durasi) +
-  posisi yang masih terbuka. MT5 tidak terhubung → CSV trade runner (pro_live_trades.csv, orb_live_trades*.csv).
+  posisi yang masih terbuka. MT5 tidak terhubung → CSV trade runner (pro_live_trades.csv, obc_live_trades.csv, orb_live_trades*.csv).
 - Kejadian: log runner (`data/*_live*.log`) — setup (POI armed / opening range), konfirmasi CHoCH, entry,
   skip, pending batal, kelola posisi (breakeven/trailing), tutup, error.
 
@@ -194,11 +194,13 @@ def mt5_trades(specs: list[Spec], since: datetime) -> list[dict] | None:
 
 
 def csv_trades(specs: list[Spec], data_dir: Path = settings.DATA_DIR) -> list[dict]:
-    """Cadangan saat MT5 tidak terhubung: CSV trade tutup yang ditulis runner (hanya SMC & ORB)."""
+    """Cadangan saat MT5 tidak terhubung: CSV trade tutup yang ditulis runner (hanya SMC, OBC & ORB)."""
     files = []
     for s in specs:
         if s.log.startswith("pro_live"):
             files.append((s, data_dir / "pro_live_trades.csv"))
+        elif s.log.startswith("obc_live"):
+            files.append((s, data_dir / "obc_live_trades.csv"))
         elif s.log.startswith("orb_live"):
             files.append((s, data_dir / s.log.replace("orb_live", "orb_live_trades").replace(".log", ".csv")))
     out = []

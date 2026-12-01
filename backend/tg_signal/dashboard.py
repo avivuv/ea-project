@@ -1,6 +1,6 @@
 """
 Dashboard monitoring (NiceGUI) — HANYA MEMBACA database, log, dan akun MT5.
-Kontrol: Pause per metode (data/PAUSE_TG, PAUSE_SWING, PAUSE_MAC, PAUSE_PRO, PAUSE_ORB) dan
+Kontrol: Pause per metode (data/PAUSE_TG, PAUSE_SWING, PAUSE_MAC, PAUSE_PRO, PAUSE_OBC, PAUSE_ORB) dan
 Pause semua (data/PAUSE). Pause = tanpa entry baru; posisi terbuka tetap dikelola runner.
 
 Tab:
@@ -208,6 +208,16 @@ GROUPS = [
                   "pro_live.log", "pro_heartbeat")],
           pause=settings.PAUSE_PRO, pause_note="posisi dan pending yang sudah ada tetap berjalan",
           idle="Menunggu setup."),
+    Group("obc", "OB CHoCH M3", "my_location", "OB CHoCH M3 — XAUUSD",
+          ["Bias dari EMA50 dan EMA200 M15: hanya BUY saat EMA50 di atas EMA200, hanya SELL sebaliknya.",
+           "Zona: order block M15 searah bias, hanya sentuhan pertama.",
+           "Konfirmasi CHoCH M3 dalam 2 jam setelah harga menyentuh zona; entry limit di ujung FVG M3 "
+           "(tanpa FVG dilewati), berlaku 30 menit.",
+           f"SL di ujung swing, TP 3R tanpa geser SL, lot {settings.OBC_LOT}; maksimal 1 posisi."],
+          [Method("XAU_OBC_M3", settings.SYMBOL, settings.OBC_MAGIC, "Bias M15 → OB M15 → CHoCH M3",
+                  "obc_live.log", "obc_heartbeat")],
+          pause=settings.PAUSE_OBC, pause_note="posisi dan pending yang sudah ada tetap berjalan",
+          idle="Menunggu harga menyentuh OB."),
     Group("orb", "ORB NY", "schedule", "ORB New York — Opening Range Breakout",
           ["Range dibentuk sejak pasar NY buka pukul 09.30 waktu New York (DST otomatis).",
            "Breakout valid jika candle M5 close di luar range, paling lambat 2 jam setelah range terbentuk.",
@@ -897,7 +907,7 @@ PASSWORD = os.getenv("TG_DASH_PASSWORD", "")
 
 @ui.page("/")
 def index(tab: str = "") -> None:
-    """`/?tab=tg|swing|mac|pro|orb` membuka langsung tab metode itu."""
+    """`/?tab=tg|swing|mac|pro|obc|orb` membuka langsung tab metode itu."""
     if PASSWORD and not app.storage.user.get("ok"):
         ui.navigate.to("/login")
         return

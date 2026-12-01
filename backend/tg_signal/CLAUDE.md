@@ -40,6 +40,8 @@ $py = "C:\laragon\bin\python\python-3.10\python.exe"
 & $py -m tg_signal.executor --check         # cek akun demo, Algo Trading, harga
 & $py -m tg_signal.run_live --mode DEMO     # live di akun demo: entry market (TG_ENTRY_MODE=ZONE → market/pending limit)
 & $py -m tg_signal.mac_live --once        # runner Trend MA Cross XAU H4+H1 (demo); tanpa --once = jalan terus
+& $py -m tg_signal.obc_live --mode DEMO   # OB CHoCH M3: bias EMA M15 → OB M15 → CHoCH M3 → limit FVG, RR 3 (magic 990044)
+& $py -m tg_signal.obc_pairs               # backtest OB CHoCH M3 di XAU 2023–2026 + pair lain
 & $py -m tg_signal.dashboard               # monitoring http://127.0.0.1:8080 (tiap tab metode: download jurnal .xlsx)
 & $py -m tg_signal.journal --from 2026-11-11 --mode DEMO   # jurnal trading sinyal TG → data/jurnal_tg_*.xlsx
 & $py -m tg_signal.method_journal --group pro --from 2026-11-11  # jurnal swing|mac|pro|orb (trade MT5 + log runner)

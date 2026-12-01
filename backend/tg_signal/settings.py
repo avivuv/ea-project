@@ -113,6 +113,7 @@ PAUSE_PRO = DATA_DIR / "PAUSE_PRO"                      # SMC Top-Down (pro_live
 PAUSE_ORB = DATA_DIR / "PAUSE_ORB"                      # ORB NY, semua instrumen (orb_live)
 PAUSE_SWING = DATA_DIR / "PAUSE_SWING"                  # swing Donchian (intraday.swing_live)
 PAUSE_MAC = DATA_DIR / "PAUSE_MAC"                    # Trend MA Cross (mac_live)
+PAUSE_OBC = DATA_DIR / "PAUSE_OBC"                      # OB CHoCH M3 (obc_live)
 
 
 def is_paused(method_file: Path) -> bool:
@@ -138,3 +139,8 @@ PRO_MAGIC = _i("PRO_MAGIC", 990022)                     # beda dari TG_MAGIC: or
 PRO_LOT = _f("PRO_LOT", 0.01)
 PRO_BARS = _i("PRO_BARS", 3000)                         # bar M5 yang dibaca tiap bar baru (~10 hari)
 PRO_NEWS_MIN = _f("PRO_NEWS_MIN", 15)                   # +- menit dari news HIGH USD: tanpa setup/entry baru; 0 = off
+
+# ── OB CHoCH M3 (obc_live.py, keputusan user 1 Des 2026: langsung DEMO) ────────────────────
+OBC_MAGIC = _i("OBC_MAGIC", 990044)                     # beda dari TG/PRO/ORB
+OBC_LOT = _f("OBC_LOT", 0.01)
+OBC_BARS = _i("OBC_BARS", 20000)                        # bar M1 yang dibaca tiap bar baru (~14 hari, EMA200 M15 konvergen)

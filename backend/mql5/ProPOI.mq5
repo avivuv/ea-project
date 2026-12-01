@@ -19,14 +19,16 @@
 //|   BTC H4 55 — channel, breakout searah tren D1 EMA200, level bar  |
 //|   berjalan, posisi swing + SL trailing. Metode XAU (POI, EMA50,   |
 //|   MAC) tidak digambar di BTC karena tidak dipakai di sana.        |
+//| + OB CHoCH M3 (tg_signal/obc_live.py → obc_poi.csv): OB M15 segar,|
+//|   OB yang disentuh (tunggu CHoCH M3), CHoCH M3, entry/SL/TP OBC.  |
 //| Trend MA Cross: sinyal & status H1 + H4; garis MA satu TF.        |
 //| Canvas dipakai karena kotak bawaan MT5 tidak bisa transparan dan  |
 //| area yang bertumpuk jadi putih (XOR).                             |
 //| Hanya tampilan — tidak membuka order apa pun.                     |
 //+------------------------------------------------------------------+
 #property copyright   "ea-project"
-#property version     "2.70"
-#property description "Marker POI strategi sendiri (FVG/OB/IFVG M15, armed, CHoCH M5, entry/SL/TP) + area ORB New York + EMA50 H1 bias + Trend MA Cross H1/H4 + Swing Donchian (XAU D1/H4, BTC H4)"
+#property version     "2.80"
+#property description "Marker POI strategi sendiri (FVG/OB/IFVG M15, armed, CHoCH M5, entry/SL/TP) + area ORB New York + EMA50 H1 bias + Trend MA Cross H1/H4 + Swing Donchian (XAU D1/H4, BTC H4) + OB CHoCH M3"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -68,6 +70,10 @@ input bool   InpShowDon   = true;              // Swing Donchian + tren D1 (XAU:
 input color  InpDonColor  = C'0,150,200';      // channel Donchian H4 55
 input color  InpDonD1Color = C'200,120,0';     // channel Donchian D1 20 (XAU)
 input color  InpDonSlColor = C'230,60,60';     // SL trailing posisi swing
+input bool   InpShowObc   = true;              // OB CHoCH M3 (obc_live): OB M15 segar, armed, CHoCH M3, order — hanya chart XAU
+input string InpFileObc   = "obc_poi.csv";     // file di folder Common\Files
+input color  InpObcColor  = C'0,130,230';      // OB M15 OBC (bias searah)
+input color  InpObcArmed  = C'255,120,0';      // OB OBC yang sedang disentuh, tunggu CHoCH M3
 
 #define NAME "PROPOI_canvas"
 #define EMA_BARS 1000                               // bar H1 yang dihitung (EMA adjust=False konvergen jauh sebelum ini)
@@ -272,6 +278,8 @@ void ReadAll()
    ArrayResize(g_rows, 0);
    if(IsGold())
       ReadFile(InpFile);
+   if(IsGold() && InpShowObc)
+      ReadFile(InpFileObc);
    if(InpShowOrb)
       ReadFile(OrbFile());
    CalcEma();
@@ -550,7 +558,7 @@ void ReadFile(const string file)
       if(r.rec == "HDR" && r.kind != "")
          g_or_min = (int)StringToInteger(r.kind);
       if(r.rec == "POI" || r.rec == "ARMED" || r.rec == "ORDER" || r.rec == "ORB" || r.rec == "ORBBRK" ||
-         r.rec == "ORBORD" || r.rec == "CHOCH")
+         r.rec == "ORBORD" || r.rec == "CHOCH" || StringFind(r.rec, "OBC") == 0)
         {
          ArrayResize(g_rows, k + 1);
          g_rows[k++] = r;
@@ -692,18 +700,20 @@ void DashRight(datetime t1, double p, color c, uchar a)
   }
 
 //--- tanda CHoCH: garis dari swing ke bar break, label di tengah, titik di bar break
-void Choch(const Row &r)
+void Choch(const Row &r, const string tf = "M5", color wait_c = clrNONE, const string tag = "")
   {
    bool buy = (r.dir == "BUY");
+   if(wait_c == clrNONE)
+      wait_c = InpArmedColor;
    if(r.flag == 0)
      {
-      DashRight(r.t1, r.p1, InpArmedColor, 230);
+      DashRight(r.t1, r.p1, wait_c, 230);
       int x, y;
       if(XY(r.t1, r.p1, x, y))
          Txt(g_w - 64, buy ? y - 14 : y + 2,
-                      "level CHoCH M5 " + DoubleToString(r.p1, _Digits) +
+                      tag + "level CHoCH " + tf + " " + DoubleToString(r.p1, _Digits) +
                       (buy ? " · tunggu close di atas" : " · tunggu close di bawah"),
-                      ColorToARGB(InpArmedColor, 255), TA_RIGHT, buy ? -14 : 14);
+                      ColorToARGB(wait_c, 255), TA_RIGHT, buy ? -14 : 14);
       return;
      }
    color c = buy ? InpChochBuy : InpChochSell;
@@ -717,7 +727,8 @@ void Choch(const Row &r)
    g_cv.LineHorizontal(xa, xb, y1 + (buy ? -1 : 1), ColorToARGB(c, 120));
    if(x2 >= 0 && x2 < g_w - 60)
       g_cv.FillCircle(x2, y1, 3, ColorToARGB(c, 255));
-   Txt((xa + xb) / 2, buy ? y1 - 14 : y1 + 2, (buy ? "CHoCH ▲" : "CHoCH ▼"), ColorToARGB(c, 255), TA_CENTER,
+   Txt((xa + xb) / 2, buy ? y1 - 14 : y1 + 2, tag + (buy ? "CHoCH " : "CHoCH ") + (tf == "M5" ? "" : tf + " ") +
+       (buy ? "▲" : "▼"), ColorToARGB(c, 255), TA_CENTER,
        buy ? -14 : 14);
   }
 
@@ -863,6 +874,36 @@ void Render()
         {
          if(InpShowChoch)
             Choch(r);
+        }
+      else if(r.rec == "OBCZONE")
+        {
+         if(r.flag == 0 && !InpShowOff)
+            continue;
+         color c = r.flag == 1 ? InpObcColor : InpOffColor;
+         Box(r.t1, r.p1, r.p2, c, (uchar)(r.flag == 1 ? InpAlpha : InpAlpha / 2),
+             r.flag == 1 ? InpBorderAlpha : (uchar)(InpBorderAlpha / 2), 1);
+         Label(r.t1, r.p2, "OBC OB M15" + (buy ? " ▲" : " ▼"), r.flag == 1 ? c : InpTextColor,
+               (uchar)(r.flag == 1 ? 255 : 160));
+        }
+      else if(r.rec == "OBCARMED")
+        {
+         Box(r.t1, r.p1, r.p2, InpObcArmed, 0, 255, 2);
+         int x, y;
+         if(XY(r.t1, r.p2, x, y))
+            Txt(g_w - 64, y - 13, "OBC ARMED " + r.dir + " · tunggu CHoCH M3", ColorToARGB(InpObcArmed, 255),
+                TA_RIGHT);
+        }
+      else if(r.rec == "OBCCHOCH")
+        {
+         if(InpShowChoch)
+            Choch(r, "M3", InpObcArmed, "OBC ");
+        }
+      else if(r.rec == "OBCORD")
+        {
+         string what = r.kind == "pending" ? "LIMIT" : "POSISI";
+         HLine(r.t1, r.p1, InpEntryColor, "OBC " + r.dir + " " + what + " " + DoubleToString(r.p1, _Digits));
+         HLine(r.t1, r.p2, InpSLColor, "OBC SL " + DoubleToString(r.p2, _Digits));
+         HLine(r.t1, r.p3, InpTPColor, "OBC TP " + DoubleToString(r.p3, _Digits) + " (1:3)");
         }
       else if(r.rec == "ORDER")
         {
