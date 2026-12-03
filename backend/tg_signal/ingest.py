@@ -1,6 +1,6 @@
 """
 Memproses satu pesan Telegram → simpan ke Store sesuai jenisnya.
-Dipakai oleh tg_client (dump riwayat & live). Tidak import telethon.
+Dipakai untuk riset/backtest riwayat sinyal (runner live & tg_client sudah dihapus). Tidak import telethon.
 
     python -m tg_signal.ingest --stats     # ringkasan isi database
 """

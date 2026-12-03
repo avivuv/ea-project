@@ -1,13 +1,12 @@
 """
 Dashboard monitoring (NiceGUI) — HANYA MEMBACA database, log, dan akun MT5.
-Kontrol: Pause per metode (data/PAUSE_TG, PAUSE_SWING, PAUSE_MAC, PAUSE_PRO, PAUSE_OBC, PAUSE_ORB) dan
+Kontrol: Pause per metode (data/PAUSE_SWING, PAUSE_MAC, PAUSE_PRO, PAUSE_OBC, PAUSE_ORB) dan
 Pause semua (data/PAUSE). Pause = tanpa entry baru; posisi terbuka tetap dikelola runner.
 
 Tab:
 - Saldo        : saldo, equity, margin, total floating & floating/P-L per metode (semua magic + manual).
 - Satu tab per metode dengan tampilan standar (method_tab): status · ringkasan · kartu per sub-metode ·
-  profit kumulatif · trade tutup · log · download jurnal .xlsx. Tab EA sinyal Telegram punya tambahan
-  sinyal hari ini & pesan grup.
+  profit kumulatif · trade tutup · log · download jurnal .xlsx.
 
     python -m tg_signal.dashboard            # buka http://127.0.0.1:8080
     python -m tg_signal.dashboard --port 8081
@@ -20,7 +19,6 @@ import argparse
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -92,7 +90,6 @@ class Group:
     pause_note: str = ""               # apa yang tetap jalan saat pause
     idle: str = "menunggu setup"
     extra: Callable[[Method], str] | None = None   # baris info tambahan per kartu
-    db_trades: bool = False            # True: trade dari database sinyal (bukan dari deal MT5)
     logs: list[str] = field(default_factory=list)
 
 
@@ -145,39 +142,7 @@ def orb_extra(m: Method) -> str:
     return "Selesai untuk hari ini." + rng_txt
 
 
-def tg_extra(m: Method) -> str:
-    try:
-        with db() as con:
-            r = con.execute("""SELECT COUNT(*) n, COALESCE(SUM(profit_usd),0) pnl FROM trades
-                               WHERE mode='DEMO' AND open_utc >= ?""", (day_start_iso(),)).fetchone()
-    except Exception:
-        return ""
-    hit = settings.TG_DAILY_PROFIT_USD > 0 and r["pnl"] >= settings.TG_DAILY_PROFIT_USD
-    return (f"Hari ini: {r['n']} trade, {r['pnl']:+.2f} USD. "
-            f"Batas harian: maksimal {settings.TG_MAX_TRADES_DAY} trade, rugi maksimal ${settings.TG_DAILY_LOSS_USD:g}"
-            + (f", target profit ${settings.TG_DAILY_PROFIT_USD:g}" if settings.TG_DAILY_PROFIT_USD > 0 else "")
-            + "." + (" ✋ Target tercapai, entry baru dihentikan." if hit else ""))
-
-
-def _tg_rule() -> list[str]:
-    entry = {"POI": f"Entry menunggu POI {settings.TG_POI_TF} (FVG/OB) terbentuk di zona sinyal.",
-             "ZONE": "Entry di zona sinyal: market jika harga sudah di zona, limit jika belum."}.get(
-        settings.TG_ENTRY_MODE, f"Mode entry {settings.TG_ENTRY_MODE}.")
-    rule = [entry, f"TP {settings.TG_TP_PIPS:g} pips, SL {settings.TG_SL_PIPS:g} pips, lot {settings.TG_LOT}.",
-            f"Maksimal {settings.TG_MAX_POSITIONS} posisi terbuka bersamaan." if settings.TG_MAX_POSITIONS
-            else "Jumlah posisi terbuka tidak dibatasi."]
-    if settings.TG_ADMIN_TP_PIPS > 0:
-        rule.append(f"Jika admin mengumumkan TP di chat, TP digeser ke {settings.TG_ADMIN_TP_PIPS:g} pips "
-                    "(langsung ditutup bila harga sudah melewatinya).")
-    return rule
-
-
 GROUPS = [
-    Group("tg", "EA sinyal Telegram", "send", "Scalping sinyal Telegram — XAUUSD", _tg_rule(),
-          [Method("TG_SIGNAL", settings.SYMBOL, settings.TG_MAGIC, "Sinyal dari topik Scalping", "live.log",
-                  "heartbeat", 60)],
-          pause=settings.PAUSE_TG, pause_note="posisi dan pending yang sudah ada tetap dikelola",
-          idle="Menunggu sinyal.", extra=tg_extra),
     Group("swing", "Swing Donchian", "trending_up", "Swing trend-following — XAUUSD dan BTCUSD",
           ["Entry saat harga breakout channel Donchian, searah tren D1.",
            "Tanpa TP; posisi dijaga trailing stop berbasis ATR (lebar per metode, XAU H4 + breakeven 1R).",
@@ -236,25 +201,9 @@ GROUP_OF = {m.magic: g for g in GROUPS for m in g.methods}
 
 
 # ── Data ────────────────────────────────────────────────────────────────────
-def db() -> sqlite3.Connection:
-    con = sqlite3.connect(f"file:{settings.DB_PATH}?mode=ro", uri=True, timeout=5)
-    con.row_factory = sqlite3.Row
-    return con
-
-
-def wib(iso: str | None) -> str:
-    if not iso:
-        return "-"
-    return (datetime.fromisoformat(iso) + WIB).strftime("%H:%M:%S")
-
-
 def day_start_utc() -> datetime:
     now = datetime.now(timezone.utc) + WIB
     return datetime(now.year, now.month, now.day, tzinfo=timezone.utc) - WIB
-
-
-def day_start_iso() -> str:
-    return day_start_utc().isoformat(timespec="seconds")
 
 
 def snapshot() -> dict:
@@ -612,25 +561,17 @@ def date_input(label: str, value: str):
 
 
 def journal_card(g: Group) -> None:
-    """Download jurnal trading (.xlsx) metode ini. Telegram: tiap sinyal + keputusan entry/skip + alasan;
-    metode lain: trade MT5 per magic + setup/entry/skip dari log runner (method_journal)."""
+    """Download jurnal trading (.xlsx) metode ini: trade MT5 per magic + setup/entry/skip dari log runner
+    (method_journal)."""
     today = (datetime.now(timezone.utc) + WIB).date()
-    tg = g.key == "tg"
     with ui.element("div").classes("card w-full"):
         ui.label("Jurnal trading (.xlsx)").classes("label")
-        ui.label("Berisi setiap sinyal beserta keputusan ENTRY/SKIP dan alasannya, POI di zona, alur status, "
-                 "entry/SL/TP/exit, pips, USD, R, serta perkiraan hasil versi admin. Dilengkapi sheet ringkasan "
-                 "harian dan alasan skip." if tg else
-                 "Berisi setiap trade (entry/SL/TP/exit, hasil, USD, R, durasi, alasan entry), setiap setup "
+        ui.label("Berisi setiap trade (entry/SL/TP/exit, hasil, USD, R, durasi, alasan entry), setiap setup "
                  "beserta keputusan entry atau tidak dan alasannya, kejadian di log runner, serta ringkasan "
                  "harian dan per sub-metode.").classes("sub")
         with ui.row().classes("items-center gap-3 mt-2"):
             d_from = date_input("Dari (WIB)", today.replace(day=1).isoformat())
             d_to = date_input("Sampai (WIB)", today.isoformat())
-            if tg:
-                mode = ui.select({"": "Semua mode", "DEMO": "DEMO", "LOG": "LOG (paper)"}, value="",
-                                 label="Mode").props("dense outlined dark").classes("w-40")
-                incl = ui.checkbox("Ikutkan sinyal belum diproses")
 
             def download() -> None:
                 try:
@@ -640,64 +581,15 @@ def journal_card(g: Group) -> None:
                     ui.notify("Format tanggal harus YYYY-MM-DD", type="negative")
                     return
                 try:
-                    if tg:
-                        from tg_signal import journal
-                        data, name = journal.export(start, end, mode.value or None, incl.value)
-                    else:
-                        from tg_signal import method_journal as mj
-                        data, name = mj.export(g.tab, [mj.Spec(m.id, m.symbol, m.magic, m.log)
-                                                       for m in g.methods], start, end)
+                    from tg_signal import method_journal as mj
+                    data, name = mj.export(g.tab, [mj.Spec(m.id, m.symbol, m.magic, m.log)
+                                                   for m in g.methods], start, end)
                 except Exception as e:
                     ui.notify(f"Gagal membuat jurnal: {e}", type="negative")
                     return
                 ui.download.content(data, name)
 
             ui.button("Download jurnal", icon="download", on_click=download).props("unelevated color=primary")
-
-
-def telegram_extra() -> Callable[[], None]:
-    """Bagian khusus EA sinyal Telegram: sinyal hari ini & pesan grup terakhir."""
-    with ui.row().classes("w-full gap-3 items-start no-wrap max-md:flex-wrap"):
-        with ui.element("div").classes("card flex-1 min-w-[320px]"):
-            ui.label("Sinyal hari ini").classes("label")
-            sig_table = ui.table(columns=[
-                {"name": "jam", "label": "Jam", "field": "jam", "align": "left"},
-                {"name": "sinyal", "label": "Sinyal", "field": "sinyal", "align": "left"},
-                {"name": "zona", "label": "Zona", "field": "zona", "align": "left"},
-                {"name": "status", "label": "Status", "field": "status", "align": "left"},
-                {"name": "alasan", "label": "Keterangan", "field": "alasan", "align": "left"},
-            ], rows=[], row_key="id", pagination=10).classes("w-full").props("dense flat dark")
-        with ui.element("div").classes("card flex-1 min-w-[320px]"):
-            ui.label("Pesan Telegram terakhir").classes("label")
-            feed = ui.label("").classes("logbox")
-
-    status_txt = {"NEW": "◌ BARU", "OPEN": "● OPEN", "PENDING": "◷ PENDING", "WAITING": "◌ TUNGGU POI",
-                  "CLOSED": "✓ CLOSED", "REJECTED": "✕ DITOLAK", "EXPIRED": "⌛ HANGUS", "CANCELLED": "⊘ BATAL"}
-
-    def refresh() -> None:
-        try:
-            con = db()
-        except sqlite3.Error:
-            return
-        with con:
-            sig_table.rows = [{
-                "id": r["id"], "jam": wib(r["received_utc"]),
-                "sinyal": f"{r['direction']} {r['level_first']:02d}-{r['level_last']:02d}"
-                          + (" ✎" if r["edit_utc"] else ""),
-                "zona": f"{r['zero']:.0f} / {r['last']:.0f}" if r["zero"] else "-",
-                "status": status_txt.get(r["status"], r["status"]),
-                "alasan": r["status_reason"],
-            } for r in con.execute("""SELECT s.*, m.edit_utc FROM signals s JOIN messages m ON m.id = s.message_id
-                                      WHERE s.received_utc >= ? ORDER BY s.received_utc DESC""",
-                                   (day_start_iso(),)).fetchall()]
-            sig_table.update()
-            msgs = con.execute("""SELECT date_utc, edit_utc, kind, text FROM messages
-                                  ORDER BY msg_id DESC LIMIT 25""").fetchall()
-            feed.text = "\n".join(f"{wib(m['date_utc'])} [{m['kind']}]{' ✎' if m['edit_utc'] else ''} "
-                                  f"{m['text'].strip().splitlines()[0][:70]}" for m in msgs)
-        con.close()
-
-    return refresh
 
 
 def balance_tab() -> Callable[[dict], None]:
@@ -825,9 +717,6 @@ def build(start_tab: str = "") -> None:
         for g in GROUPS:
             with ui.tab_panel(tab_of[g.key]).classes("p-0 gap-3"):
                 refreshers.append(method_tab(g, lambda: refresh()))
-                if g.key == "tg":
-                    tg_ref = telegram_extra()
-                    refreshers.append(lambda _snap: tg_ref())
                 journal_card(g)
 
     def toggle_pause() -> None:
@@ -907,7 +796,7 @@ PASSWORD = os.getenv("TG_DASH_PASSWORD", "")
 
 @ui.page("/")
 def index(tab: str = "") -> None:
-    """`/?tab=tg|swing|mac|pro|obc|orb` membuka langsung tab metode itu."""
+    """`/?tab=swing|mac|pro|obc|orb` membuka langsung tab metode itu."""
     if PASSWORD and not app.storage.user.get("ok"):
         ui.navigate.to("/login")
         return

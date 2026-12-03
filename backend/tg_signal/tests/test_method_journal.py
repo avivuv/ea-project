@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 import pandas as pd
 
 from tg_signal import method_journal as mj
-from tg_signal.journal import to_xlsx
+from tg_signal.method_journal import to_xlsx
 
 PRO = [mj.Spec("XAU_SMC_TD", "XAUUSD", 990022, "pro_live.log")]
 MAC = [mj.Spec("XAU_H4_MAC", "XAUUSD", 1, "mac_live.log"), mj.Spec("XAU_H1_MAC", "XAUUSD", 2, "mac_live.log")]

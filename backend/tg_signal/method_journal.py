@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -24,7 +25,6 @@ from pathlib import Path
 import pandas as pd
 
 from tg_signal import settings
-from tg_signal.journal import to_xlsx
 
 WIB = timedelta(hours=7)
 LOG_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(?:,\d+)?(Z)?\s+(?:(?:INFO|WARNING|ERROR)\s+)?(.*)$")
@@ -58,6 +58,57 @@ class Spec:
     magic: int
     log: str
 
+
+
+# ── Excel ───────────────────────────────────────────────────────────────────
+WIDE = {"Alasan entry / skip": 48, "POI terdeteksi di zona": 40, "Alur status": 70, "Pesan sinyal": 40,
+        "Alasan entry": 48, "Alasan": 60, "Keterangan": 80, "Setup": 48, "Alasan / entry": 60}
+PRICE_COLS = {"Harga saat sinyal", "ZERO", "LAST", "Entry", "SL", "TP", "Exit"}
+FILL = {"ENTRY": "D9F2D9", "SKIP": "EEEEEE", "MENUNGGU": "FFF2CC"}
+
+
+def to_xlsx(frames: dict[str, pd.DataFrame]) -> bytes:
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as xw:
+        for name, df in frames.items():
+            df.to_excel(xw, sheet_name=name, index=False)
+            ws = xw.sheets[name]
+            ws.freeze_panes = "A2"
+            if ws.max_row > 1:
+                ws.auto_filter.ref = ws.dimensions
+            head_fill = PatternFill("solid", fgColor="1F3A5F")
+            for c in ws[1]:
+                c.font = Font(bold=True, color="FFFFFF")
+                c.fill = head_fill
+                c.alignment = Alignment(vertical="center", wrap_text=True)
+            for i, col in enumerate(df.columns, 1):
+                letter = get_column_letter(i)
+                if col in WIDE:
+                    width = WIDE[col]
+                else:
+                    sample = [len(str(v)) for v in df[col].head(500) if v is not None and v == v]
+                    width = min(max([len(col)] + sample) + 2, 30)
+                ws.column_dimensions[letter].width = width
+                fmt = ("0.00" if col in PRICE_COLS else
+                       "yyyy-mm-dd hh:mm" if col.startswith(("Jam", "Waktu")) else
+                       "yyyy-mm-dd" if col == "Tanggal" else
+                       "#,##0.00;[Red]-#,##0.00" if "USD" in col else
+                       "0.0;[Red]-0.0" if col in ("Pips", "R") else None)
+                for (cell,) in ws.iter_rows(min_row=2, min_col=i, max_col=i):
+                    if fmt:
+                        cell.number_format = fmt
+                    if col in WIDE:
+                        cell.alignment = Alignment(wrap_text=True, vertical="top")
+                    elif col == "Keputusan" and cell.value in FILL:
+                        cell.fill = PatternFill("solid", fgColor=FILL[cell.value])
+                        cell.font = Font(bold=True)
+            if name == "Ringkasan Harian" and ws.max_row > 1:
+                for c in ws[ws.max_row]:
+                    c.font = Font(bold=True)
+    return buf.getvalue()
 
 def classify(msg: str) -> str | None:
     if any(n in msg for n in NOISE):

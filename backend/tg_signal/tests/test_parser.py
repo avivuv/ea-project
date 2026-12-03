@@ -106,3 +106,13 @@ def test_report_variants():
 def test_report_single_digit_date():
     r = parse_report("Report Selasa (13-1-2026)\n1. BUY 62-58 ✅ ZERO-TP")
     assert r.report_date == date(2026, 1, 13)
+
+
+def test_is_admin_tp_patterns():
+    from tg_signal.parser import is_admin_tp
+    for t in ["TP", "HIT TP", "TP YAA", "DONE TP", "ZERO", "mid", "LAST", "MID TP", "LAST TP",
+              "TP DI LAST YAA", "INSTAN", "INSTAN TP", "Instant tp 🔥", "✅ TP"]:
+        assert is_admin_tp(t), t
+    for t in ["SL", "LAST SL", "BUY NOW", "GOLD SELL NOW", "BUY 62-58", "tpnya nanti ya gaes, sabar dulu",
+              "Report Senin (16-11-2026)\n1. BUY 89-85 ✅ ZERO-TP", "Selamat pagi"]:
+        assert not is_admin_tp(t), t

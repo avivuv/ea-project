@@ -81,7 +81,7 @@ TG_POLL_SEC = _f("TG_POLL_SEC", 3)         # cek aktif pesan baru (push Telegram
 #      12 Nov 2026 (malam): user minta kembali ke MARKET sebagai default.
 # POI (keputusan user 13 Nov 2026): detektor FVG/OB/IFVG mencari POI di dalam zona sinyal → pending di
 #      POI terdekat (tanpa POI → pending di ZERO); harga sudah di zona → market. SL/TP dari harga entry.
-#      Pending dipindah tiap bar baru bila POI gagal / muncul POI yang lebih dekat. Lihat entry_plan.plan_poi.
+#      Pending dipindah tiap bar baru bila POI gagal / muncul POI yang lebih dekat. (Runner live run_live/entry_plan dihapus 3 Des 2026.)
 TG_ENTRY_MODE = os.getenv("TG_ENTRY_MODE", "POI").upper()     # MARKET | ZONE | POI
 TG_POI_TF = os.getenv("TG_POI_TF", "M1").upper()               # timeframe deteksi POI
 TG_POI_BARS = _i("TG_POI_BARS", 300)                           # jumlah bar yang dipindai
@@ -108,7 +108,6 @@ TG_MAGIC = _i("TG_MAGIC", 990011)                       # penanda order milik pr
 TG_DEVIATION_POINTS = _i("TG_DEVIATION_POINTS", 50)     # toleransi slippage (50 point = $0.05)
 PAUSE_FILE = DATA_DIR / "PAUSE"                         # kill switch GLOBAL: file ada → semua metode tidak buka order
 # Pause per metode (18 Nov 2026): file ada → metode itu tidak buka order baru; posisi terbuka tetap dikelola.
-PAUSE_TG = DATA_DIR / "PAUSE_TG"                        # EA sinyal Telegram (run_live)
 PAUSE_PRO = DATA_DIR / "PAUSE_PRO"                      # SMC Top-Down (pro_live)
 PAUSE_ORB = DATA_DIR / "PAUSE_ORB"                      # ORB NY, semua instrumen (orb_live)
 PAUSE_SWING = DATA_DIR / "PAUSE_SWING"                  # swing Donchian (intraday.swing_live)
