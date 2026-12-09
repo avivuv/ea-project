@@ -38,8 +38,9 @@ KINDS = [                    # (pola, jenis) — urutan penting
     ("SKIP", "SKIP"),
     ("dibatalkan", "BATAL"), ("BATAL", "BATAL"),
     ("TUTUP", "EXIT"), ("TIME STOP", "EXIT"), ("EXIT", "EXIT"), ("CLOSE ", "EXIT"),
-    ("BREAKEVEN", "KELOLA"), ("trailing", "KELOLA"),
+    ("BREAKEVEN", "KELOLA"), ("trailing", "KELOLA"), ("MODIFY", "KELOLA"), ("REVIEW", "KELOLA"),
     ("ARMED", "SETUP"), ("OPENING RANGE", "SETUP"),       # sebelum CHoCH: teks ARMED berisi "tunggu CHoCH"
+    ("ANALISA", "SETUP"),                                 # Entry Manual (manual_journal)
     ("CHoCH", "KONFIRMASI"),
     ("PENDING TERISI", "TERISI"),
     ("ORDER", "ENTRY"), ("OPEN ", "ENTRY"),
@@ -47,7 +48,22 @@ KINDS = [                    # (pola, jenis) — urutan penting
 NO_ENTRY_TXT = {             # setup tanpa entry → alasan
     "ARMED": "CHoCH M5 tidak terkonfirmasi sebelum POI ditembus / kedaluwarsa (atau risiko di luar batas)",
     "OPENING RANGE": "Tidak ada breakout (close M5 di luar range) dalam batas waktu / bias tidak searah",
+    "ANALISA": "Harga tidak sampai ke zona, atau order dibatalkan / kedaluwarsa sebelum terisi",
 }
+
+
+def load_notes(specs: list[Spec], data_dir: Path) -> dict[int, dict]:
+    """Catatan per ticket `data/<log>_notes.csv` (Entry Manual: setup, alasan, rencana). Tidak ada → {}."""
+    out: dict[int, dict] = {}
+    for log in dict.fromkeys(s.log for s in specs):
+        p = data_dir / log.replace(".log", "_notes.csv")
+        if not p.exists():
+            continue
+        with p.open(encoding="utf-8", newline="") as f:
+            for r in csv.DictReader(f):
+                if r.get("ticket", "").isdigit():
+                    out[int(r["ticket"])] = r
+    return out
 
 
 @dataclass(frozen=True)
@@ -309,6 +325,7 @@ def build_frames(specs: list[Spec], start: date | None = None, end: date | None 
     for r in st[st["Keputusan"] == "ENTRY"].itertuples():
         if r.Ticket is not None and r.Ticket == r.Ticket:
             conf_of[int(r.Ticket)] = r.Setup
+    notes = load_notes(specs, data_dir)
     rows = []
     for t in sorted(trades, key=lambda t: t["open"]):
         txt = entry_of.get(t["ticket"], "")
@@ -326,6 +343,12 @@ def build_frames(specs: list[Spec], start: date | None = None, end: date | None 
             "Durasi (menit)": round((t["close"] - t["open"]).total_seconds() / 60, 1) if t["close"] else None,
             "Setup": conf_of.get(t["ticket"], ""), "Alasan entry": entry_of.get(t["ticket"], ""),
         })
+        n = notes.get(t["ticket"])
+        if n:
+            rows[-1]["Setup"] = n.get("setup") or rows[-1]["Setup"]
+            rows[-1]["Alasan entry"] = " | ".join(x for x in (
+                n.get("alasan", ""), f"Rencana: {n['rencana']}" if n.get("rencana") else "") if x) \
+                or rows[-1]["Alasan entry"]
     tcols = ["Jam open", "Jam close", "Metode", "Simbol", "Ticket", "Arah", "Lot", "Entry", "SL", "TP", "Exit",
              "Hasil", "Profit USD", "R", "Durasi (menit)", "Setup", "Alasan entry"]
     trd = pd.DataFrame(rows, columns=tcols)

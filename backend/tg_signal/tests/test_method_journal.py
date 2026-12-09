@@ -72,3 +72,27 @@ def test_frames_with_trades(tmp_path):
     sheets = pd.read_excel(io.BytesIO(to_xlsx(fr)), sheet_name=None)
     assert list(sheets) == ["Trades", "Setup", "Kejadian", "Ringkasan Harian", "Ringkasan Metode"]
     assert mj.build_frames(PRO, date(2026, 11, 17), trades=trades, data_dir=tmp_path)["Trades"].empty
+
+
+def test_manual_notes_in_journal(tmp_path):
+    from tg_signal import manual_journal as mjn
+    spec = [mj.Spec(mjn.METHOD_ID, "XAUUSD", 990099, mjn.LOG_NAME)]
+    w = datetime(2026, 12, 9, 6, 9)
+    mjn.event("ANALISA BUY zona 3733–3747 (sweep equal lows)", w, tmp_path)
+    mjn.event("ORDER BUY LIMIT 3738 SL 3722 TP 3760 lot 0.01 ticket 4331268238", w, tmp_path)
+    mjn.event("MODIFY BUY ticket 4331268239 TP 3771 -> 3768", datetime(2026, 12, 9, 9, 56), tmp_path)
+    mjn.note(4331268238, "BUY", "LIMIT", 3738, 3722, 3760, 0.01, setup="Sweep equal lows",
+             alasan="Fibo 38.2% D1 3732.8 + S1 3742", rencana="Batal jika H1 close < 3742", when=w, data_dir=tmp_path)
+    mjn.note(4331268238, "BUY", "LIMIT", 3738, 3722, 3760, 0.01, setup="Sweep equal lows 3747–3757",
+             alasan="Fibo 38.2% D1 3732.8 + S1 3742", when=w, data_dir=tmp_path)      # ticket sama → ditimpa
+    assert len(mjn.load_notes(tmp_path)) == 1
+    ev = mj.log_events(spec, tmp_path)
+    assert list(ev["Jenis"]) == ["SETUP", "ENTRY", "KELOLA"]
+    trades = [{"ticket": 4331268238, "method": mjn.METHOD_ID, "symbol": "XAUUSD", "dir": "BUY", "lot": 0.01,
+               "open": datetime(2026, 12, 9, 2, 44, tzinfo=timezone.utc), "entry": 3738.0, "sl": 3722.0,
+               "tp": 3760.0, "close": datetime(2026, 12, 9, 3, 4, tzinfo=timezone.utc), "exit": 3760.0,
+               "why": "TP", "usd": 22.0}]
+    t = mj.build_frames(spec, date(2026, 12, 9), trades=trades, data_dir=tmp_path)["Trades"].iloc[0]
+    assert t["Setup"] == "Sweep equal lows 3747–3757"
+    assert t["Alasan entry"] == "Fibo 38.2% D1 3732.8 + S1 3742"
+    assert t["R"] == 1.38

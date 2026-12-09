@@ -42,8 +42,13 @@ $py = "C:\laragon\bin\python\python-3.10\python.exe"
 & $py -m tg_signal.obc_live --mode DEMO   # OB CHoCH M3: bias EMA M15 → OB M15 → CHoCH M3 → limit FVG, RR 3 (magic 990044)
 & $py -m tg_signal.obc_pairs               # backtest OB CHoCH M3 di XAU 2023–2026 + pair lain
 & $py -m tg_signal.dashboard               # monitoring http://127.0.0.1:8080 (tiap tab metode: download jurnal .xlsx)
-& $py -m tg_signal.method_journal --group pro --from 2026-11-11  # jurnal swing|mac|pro|orb (trade MT5 + log runner)
+& $py -m tg_signal.method_journal --group pro --from 2026-11-11  # jurnal swing|mac|pro|obc|orb|manual (trade MT5 + log runner)
+& $py -m tg_signal.manual_journal list     # Entry Manual (magic 990099): catatan alasan entry per ticket
 ```
+Entry Manual = order diskresioner hasil analisa Claude (demo). Setiap order/kelola/tutup dicatat via
+`manual_journal.event()` (ANALISA, ORDER, PENDING TERISI, MODIFY/REVIEW/BREAKEVEN, TUTUP, BATAL) dan
+alasan per ticket via `manual_journal.note()`; skrip ad-hoc WAJIB `mt5.initialize(path=settings.MT5_TERMINAL_PATH)`
++ cek akun demo sebelum `order_send`.
 
 ## Env (`backend/.env`)
 `TG_API_ID`, `TG_API_HASH`, `TG_GROUP`, `TG_MODE` (LOG|DEMO|LIVE), `TG_LIVE_CONFIRM`, `TG_DASH_PASSWORD`

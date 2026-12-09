@@ -113,6 +113,9 @@ PAUSE_ORB = DATA_DIR / "PAUSE_ORB"                      # ORB NY, semua instrume
 PAUSE_SWING = DATA_DIR / "PAUSE_SWING"                  # swing Donchian (intraday.swing_live)
 PAUSE_MAC = DATA_DIR / "PAUSE_MAC"                    # Trend MA Cross (mac_live)
 PAUSE_OBC = DATA_DIR / "PAUSE_OBC"                      # OB CHoCH M3 (obc_live)
+PAUSE_MANUAL = DATA_DIR / "PAUSE_MANUAL"                # Entry Manual (analisa diskresioner Claude)
+# Entry Manual (9 Des 2026): order diskresioner hasil analisa Claude di akun demo; catatan alasan via manual_journal.
+MANUAL_MAGIC = _i("MANUAL_MAGIC", 990099)
 
 
 def is_paused(method_file: Path) -> bool:

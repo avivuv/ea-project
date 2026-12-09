@@ -195,6 +195,17 @@ GROUPS = [
            for s in ORB_SPECS.values()],
           pause=settings.PAUSE_ORB, pause_note="posisi terbuka dan tutup paksa tetap berjalan",
           idle="Menunggu sesi NY.", extra=orb_extra),
+    Group("manual", "Entry Manual", "psychology", "Entry Manual — analisa diskresioner Claude, XAUUSD (demo)",
+          ["Arah dari struktur D1/H4/H1; entry limit di zona confluence: fibonacci/OTE, pivot harian, "
+           "FVG, order block, dan liquidity (equal high/low, sweep).",
+           "Risiko sekitar 1% saldo per arah; lot dipecah 1/3 ke TP1 dan 2/3 ke TP2, SL digeser ke "
+           "breakeven setelah TP1.",
+           "Order pending berlaku satu sesi; jika satu arah sudah TP, pending arah berlawanan dianalisa ulang.",
+           "Alasan entry tiap ticket ada di jurnal .xlsx (kolom Setup dan Alasan entry)."],
+          [Method("XAU_MANUAL", settings.SYMBOL, settings.MANUAL_MAGIC,
+                  "Zona confluence + liquidity, limit order", "manual_live.log", "")],
+          pause=settings.PAUSE_MANUAL, pause_note="posisi dan pending yang sudah ada tetap berjalan",
+          idle="Menunggu analisa berikutnya."),
 ]
 ALL_METHODS = [m for g in GROUPS for m in g.methods]
 GROUP_OF = {m.magic: g for g in GROUPS for m in g.methods}
@@ -289,6 +300,8 @@ def set_terminal(path: str) -> None:
 
 
 def file_status(m: Method) -> tuple[str, str]:
+    if not m.hb:                                     # tanpa runner (Entry Manual)
+        return "MANUAL", "good"
     log = D / m.log
     if not log.exists():
         return "BELUM PERNAH JALAN", "bad"
@@ -796,7 +809,7 @@ PASSWORD = os.getenv("TG_DASH_PASSWORD", "")
 
 @ui.page("/")
 def index(tab: str = "") -> None:
-    """`/?tab=swing|mac|pro|obc|orb` membuka langsung tab metode itu."""
+    """`/?tab=swing|mac|pro|obc|orb|manual` membuka langsung tab metode itu."""
     if PASSWORD and not app.storage.user.get("ok"):
         ui.navigate.to("/login")
         return
