@@ -7,7 +7,7 @@ Runner live strategi sendiri (pro_strategy, tanpa sinyal admin) di akun DEMO.
 Konfigurasi (hasil backtest 13 Nov 2026, lihat pro_check.py):
   bias EMA50 H1 (kemiringan > 0.1 ATR) · POI M15 (FVG/OB/IFVG) · tanpa premium/discount · tanpa syarat sapuan ·
   konfirmasi CHoCH M5 · entry limit di FVG M5 (tanpa FVG → market) · RR 1:3 · semua sesi ·
-  SL 10–100 pips · 1 posisi per arah · maks 3 trade/hari/arah · stop setelah 2 loss/hari/arah.
+  SL 30–100 pips · 1 posisi per arah · maks 3 trade/hari/arah · stop setelah 2 loss/hari/arah.
 
 Cara kerja: tiap bar M5 baru, PRO_BARS bar terakhir disimulasikan ulang dengan logika yang SAMA
 persis dengan backtest (pro_strategy.run_side). Bila simulasi baru saja memasang pending / entry
@@ -191,7 +191,8 @@ class ProTrader:
             risk = abs(price - sl)
             tp = price + sg * CFG.rr * risk
         if not (ps.RISK_MIN <= risk <= ps.RISK_MAX):
-            log.info("SETUP DILEWATI (risiko %.0f pips di luar 10–100): %s", risk / settings.PIP_SIZE, info)
+            log.info("SETUP DILEWATI (risiko %.0f pips di luar %.0f–%.0f): %s", risk / settings.PIP_SIZE,
+                     ps.RISK_MIN / settings.PIP_SIZE, ps.RISK_MAX / settings.PIP_SIZE, info)
             return
         rec = {"key": key, "kind": "pending" if kind == "LIMIT" else "position", "dir": d, "price": price,
                "sl": sl, "tp": tp, "risk": risk, "poi": p[4], "placed": datetime.now(timezone.utc).isoformat(),

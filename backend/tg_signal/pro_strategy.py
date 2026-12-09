@@ -19,7 +19,7 @@ Alur per arah (BUY; SELL kebalikannya, dihitung di ruang harga dinegasikan):
    ≥ min_pb × ATR14 bias TF; pullback dangkal (harga belum benar-benar koreksi) → setup dibuang.
 8. Entry: close = market di open bar berikutnya | fvg = limit di tepi atas FVG M5 terbaru pada kaki
    CHoCH (berlaku 12 bar; tanpa FVG → market).
-9. SL = low terendah sejak armed − $0.3. Risiko harus 10–100 pips ($1–$10), selain itu dilewati.
+9. SL = low terendah sejak armed − $0.3. Risiko harus 30–100 pips ($3–$10), selain itu dilewati.
    TP = entry + RR × risiko. BE (opsional): SL ke entry saat harga mencapai +1R.
 10. Satu posisi per arah, maks 3 trade/hari per arah, stop setelah 2 loss/hari (hari WIB).
 Harga bar = BID; BUY masuk di ask, SELL keluar di ask. SL & TP satu bar → SL. Bar fill limit: hanya cek SL.
@@ -43,7 +43,7 @@ POI_AGE = 3 * 288          # bar M5
 ARM_WAIT = 36
 PEND_WAIT = 12
 SL_BUF = 0.3
-RISK_MIN, RISK_MAX = 1.0, 10.0
+RISK_MIN, RISK_MAX = 3.0, 10.0   # min 30 pips (4 Des 2026): SL <30 pips ~impas di backtest & rawan noise/spread; PF 1.85→1.98 DD 12→11R
 MAX_TRADES_DAY, MAX_LOSS_DAY = 3, 2
 PB_LOOKBACK = 48           # bar M5 (4 jam) untuk mengukur pullback: high tertinggi → low terendah sesudahnya
 
