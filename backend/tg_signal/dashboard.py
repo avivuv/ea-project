@@ -173,6 +173,16 @@ GROUPS = [
                   "pro_live.log", "pro_heartbeat")],
           pause=settings.PAUSE_PRO, pause_note="posisi dan pending yang sudah ada tetap berjalan",
           idle="Menunggu setup."),
+    Group("prolux", "SMC LuxAlgo", "auto_graph", "SMC Top-Down versi LuxAlgo — XAUUSD (uji paralel)",
+          ["Sama dengan SMC Top-Down: bias EMA50 H1 (kemiringan > 0,1 ATR), pullback ≥ 1 ATR H1, RR 1:3, "
+           "SL 30–100 pips, filter news.",
+           "Bedanya: zona = Order Block internal LuxAlgo M15, konfirmasi = CHoCH/BOS internal LuxAlgo M5 "
+           "(sama dengan indikator MT5 SMC_LuxAlgo).",
+           f"Backtest 2023–2026: PF 1,69, DD 6,9R, ±0,6 trade/minggu. Lot {settings.PROLUX_LOT}."],
+          [Method("XAU_SMC_LUX", settings.SYMBOL, settings.PROLUX_MAGIC, "Bias H1 → OB Lux M15 → break Lux M5",
+                  "prolux_live.log", "prolux_heartbeat")],
+          pause=settings.PAUSE_PROLUX, pause_note="posisi dan pending yang sudah ada tetap berjalan",
+          idle="Menunggu harga menyentuh OB LuxAlgo."),
     Group("obc", "OB CHoCH M3", "my_location", "OB CHoCH M3 — XAUUSD",
           ["Bias dari EMA50 dan EMA200 M15: hanya BUY saat EMA50 di atas EMA200, hanya SELL sebaliknya.",
            "Zona: order block M15 searah bias, hanya sentuhan pertama.",
@@ -809,7 +819,7 @@ PASSWORD = os.getenv("TG_DASH_PASSWORD", "")
 
 @ui.page("/")
 def index(tab: str = "") -> None:
-    """`/?tab=swing|mac|pro|obc|orb|manual` membuka langsung tab metode itu."""
+    """`/?tab=swing|mac|pro|prolux|obc|orb|manual` membuka langsung tab metode itu."""
     if PASSWORD and not app.storage.user.get("ok"):
         ui.navigate.to("/login")
         return

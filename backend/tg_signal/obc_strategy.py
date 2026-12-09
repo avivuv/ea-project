@@ -34,6 +34,7 @@ import pandas as pd
 from tg_signal import settings
 from tg_signal.market_data import load_m1
 from tg_signal.ote_strategy import _fractals
+from tg_signal.detectors import luxalgo_smc as lux
 from tg_signal.pro_strategy import SPLIT, stats
 
 ZONE_MIN = 0.5            # $ — tinggi zona minimal
@@ -109,8 +110,11 @@ def _space(a: tuple, is_buy: bool) -> tuple:
 
 
 class Market:
-    def __init__(self, m1: pd.DataFrame, unit: float = 1.0):
-        """unit = skala harga instrumen relatif XAUUSD (semua ambang $ dikali unit)."""
+    def __init__(self, m1: pd.DataFrame, unit: float = 1.0, trig: str = "frac", zone: str = "ours"):
+        """unit = skala harga instrumen relatif XAUUSD (semua ambang $ dikali unit).
+        trig: "frac" (CHoCH fractal ±2, live) | "lux_choch" | "lux_any" — CHoCH M3 diganti break internal LuxAlgo M3.
+        zone: "ours" (OB/BB find_obs, live) | "lux_ob" — zona = OB internal LuxAlgo M15 (tanpa BB)."""
+        self.trig = trig
         self.df, self.u = m1, unit
         t = m1.index.values.astype("datetime64[ns]")
         self.t, self.n = t, len(m1)
@@ -127,6 +131,17 @@ class Market:
         raw3 = tuple(m3[k].to_numpy(float) for k in ("open", "high", "low", "close"))
         self.arr3 = {d: _space(raw3, d) for d in (True, False)}
         self.sh3 = {d: _fractals(a[1], a[2])[0] for d, a in self.arr3.items()}
+        if trig != "frac":
+            r3 = lux.compute(m3)
+            n3 = len(m3)
+            self.lux3 = {d: (np.zeros(n3, np.int8), np.full(n3, np.nan), np.zeros(n3, int)) for d in (True, False)}
+            for ev_ in r3.events:
+                if ev_.scope == "internal":
+                    d = ev_.dir == lux.BULLISH
+                    brk, lvl, piv = self.lux3[d]
+                    brk[ev_.i] = 2 if ev_.kind == "CHoCH" else 1
+                    lvl[ev_.i] = ev_.level if d else -ev_.level
+                    piv[ev_.i] = ev_.pivot_i
 
         self.bias = {"M15": _bias(m1, t, "15min"), "H1": _bias(m1, t, "1h")}
 
@@ -137,12 +152,24 @@ class Market:
         to_ltf = np.searchsorted(t, close15, side="left") - 1
         k15_of = np.searchsorted(m15.index.values.astype("datetime64[ns]"), t, side="right") - 1
 
-        obs = {d: find_obs(*_space(raw15, d), unit) for d in (True, False)}
+        if zone == "ours":
+            obs = {d: find_obs(*_space(raw15, d), unit) for d in (True, False)}
+        else:
+            obs = {True: [], False: []}
+            for z in lux.compute(m15).obs:
+                if z.scope != "internal":
+                    continue
+                d = z.bias == lux.BULLISH
+                tp_, bt_ = max(z.top, z.bottom), min(z.top, z.bottom)
+                if tp_ - bt_ < ZONE_MIN * unit:
+                    continue
+                dd = z.dead if z.dead is not None else n15
+                obs[d].append((tp_, bt_, z.created, dd, False, z.src) if d else (-bt_, -tp_, z.created, dd, False, z.src))
         zones = []   # (dir, kind, fvg, top, bottom, created15, dead15, candle_ob15)
         for d in (True, False):
             c15 = _space(raw15, d)[3]
             zones += [(d, "OB", f, tp, bt, cr, dd, j) for tp, bt, cr, dd, f, j in obs[d]]
-            for tp, bt, cr, dd, f, j in obs[not d]:
+            for tp, bt, cr, dd, f, j in (obs[not d] if zone == "ours" else ()):
                 if dd < n15:
                     top, bottom = -bt, -tp
                     zones.append((d, "BB", True, top, bottom, dd, _dead(c15, dd + 1, bottom), j))
@@ -228,7 +255,13 @@ def simulate(mk: Market, cfg: Cfg, e: tuple, counter: bool, probe: dict | None =
                 conf = ("M1", ch[1], fv, None if fv is None else mk.t[fv[2] - 2], mk.t[ch[2]])
         if conf is None and cfg.conf in ("M3", "either") and mk.end3[i]:
             x, a3 = int(mk.q3[i]), int(mk.q3[arm])
-            ch = _choch(H3, L3, C3, mk.sh3[d], a3, x)
+            if mk.trig == "frac":
+                ch = _choch(H3, L3, C3, mk.sh3[d], a3, x)
+            else:
+                brk, lvl, piv = mk.lux3[d]
+                lo3 = a3 + int(np.argmin(L3[a3:x + 1]))
+                ok = x > lo3 and brk[x] > 0 and (mk.trig == "lux_any" or brk[x] == 2)
+                ch = (lo3, lvl[x], int(piv[x])) if ok else None
             if ch is not None:
                 fv = _fvg_limit(H3, L3, ch[0], x, u)
                 conf = ("M3", ch[1], fv, None if fv is None else mk.t3[fv[2] - 2], mk.t3[ch[2]])

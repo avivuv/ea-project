@@ -3,7 +3,7 @@ Jurnal trading metode non-Telegram (Swing Donchian, Trend MA Cross, SMC Top-Down
 
 Sumber:
 - Trade: histori deal & order MT5 per magic (entry, SL/TP awal, exit, alasan tutup, USD, R, durasi) +
-  posisi yang masih terbuka. MT5 tidak terhubung → CSV trade runner (pro_live_trades.csv, obc_live_trades.csv, orb_live_trades*.csv).
+  posisi yang masih terbuka. MT5 tidak terhubung → CSV trade runner (pro_live_trades.csv, prolux_live_trades.csv, obc_live_trades.csv, orb_live_trades*.csv).
 - Kejadian: log runner (`data/*_live*.log`) — setup (POI armed / opening range), konfirmasi CHoCH, entry,
   skip, pending batal, kelola posisi (breakeven/trailing), tutup, error.
 
@@ -266,6 +266,8 @@ def csv_trades(specs: list[Spec], data_dir: Path = settings.DATA_DIR) -> list[di
     for s in specs:
         if s.log.startswith("pro_live"):
             files.append((s, data_dir / "pro_live_trades.csv"))
+        elif s.log.startswith("prolux_live"):
+            files.append((s, data_dir / "prolux_live_trades.csv"))
         elif s.log.startswith("obc_live"):
             files.append((s, data_dir / "obc_live_trades.csv"))
         elif s.log.startswith("orb_live"):

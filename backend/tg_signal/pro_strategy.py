@@ -34,6 +34,7 @@ import pandas as pd
 
 from tg_signal import settings
 from tg_signal.detectors.poi import find_pois
+from tg_signal.detectors import luxalgo_smc as lux
 from tg_signal.market_data import load_m1
 
 SPLIT = pd.Timestamp("2026-04-01", tz="UTC")
@@ -78,10 +79,12 @@ def _htf_index(t5: np.ndarray, htf_index: pd.DatetimeIndex, minutes: int, bar_mi
 
 class Market:
     def __init__(self, df: pd.DataFrame, ema_span: int = 50, bias_tf: int = 240, min_slope: float = 0.0,
-                 poi_tf: int = 15, bar_min: int = 5):
+                 poi_tf: int = 15, bar_min: int = 5, trig: str = "frac", poi: str = "ours"):
         """min_slope: EMA harus naik/turun > min_slope × ATR14 (bias TF) dalam 3 bar — tren benar-benar bergerak.
         poi_tf / bar_min: timeframe POI dan timeframe bar df (eksekusi). Default M15 / M5; mode scalping mis. M5 / M1
-        (konstanta jumlah bar di run_side tidak diubah → seluruh struktur ikut mengecil)."""
+        (konstanta jumlah bar di run_side tidak diubah → seluruh struktur ikut mengecil).
+        trig: "frac" (CHoCH fractal ±2, default live) | "lux_choch" | "lux_any" (CHoCH/BOS internal LuxAlgo di TF bar).
+        poi : "ours" (FVG/OB/IFVG poi.py, default live) | "lux_ob" (OB internal LuxAlgo) | "lux_obfvg" (+ FVG LuxAlgo)."""
         self.bar_min = bar_min
         self.df = df
         self.t = df.index.values.astype("datetime64[ns]")
@@ -120,8 +123,11 @@ class Market:
         m15 = df.resample(f"{poi_tf}min").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
         to5 = np.searchsorted(self.t, (m15.index + pd.Timedelta(minutes=poi_tf)).values.astype("datetime64[ns]"),
                               side="left") - 1
+        self.trig, self.poi_src = trig, poi
         self.pois = {}
-        for is_buy in (True, False):
+        if poi != "ours":
+            self.pois = _lux_pois(m15, to5, self.n, poi)
+        for is_buy in (() if poi != "ours" else (True, False)):
             a = [m15[x].to_numpy(float) for x in ("open", "high", "low", "close")]
             if not is_buy:
                 a = [-a[0], -a[2], -a[1], -a[3]]
@@ -137,6 +143,38 @@ class Market:
             sh[2:-2] = h_[2:-2] >= hh
             sl[2:-2] = l_[2:-2] <= ll
             self.frac[is_buy] = (sh, sl)
+        if trig != "frac":
+            r = lux.compute(df)
+            self.lux_brk = {True: np.zeros(self.n, np.int8), False: np.zeros(self.n, np.int8)}
+            self.lux_lvl = {True: np.full(self.n, np.nan), False: np.full(self.n, np.nan)}
+            self.lux_piv = {True: np.zeros(self.n, int), False: np.zeros(self.n, int)}
+            for e in r.events:
+                if e.scope != "internal":
+                    continue
+                b = e.dir == lux.BULLISH
+                self.lux_brk[b][e.i] = 2 if e.kind == "CHoCH" else 1
+                self.lux_lvl[b][e.i] = e.level if b else -e.level
+                self.lux_piv[b][e.i] = e.pivot_i
+
+
+def _lux_pois(m15: pd.DataFrame, to5: np.ndarray, n5: int, mode: str) -> dict:
+    """POI dari LuxAlgo di TF POI, format sama dengan poi.py: (created5, dead5, top, bottom, kind) di ruang arah."""
+    r = lux.compute(m15)
+    out = {True: [], False: []}
+    zones = [("OB", z) for z in r.obs if z.scope == "internal"]
+    if mode == "lux_obfvg":
+        zones += [("FVG", z) for z in r.fvgs]
+    for kind, z in zones:
+        top, bot = max(z.top, z.bottom), min(z.top, z.bottom)
+        if top - bot < POI_MIN:
+            continue
+        b = z.bias == lux.BULLISH
+        created = int(to5[z.created])
+        dead = int(to5[z.dead]) if z.dead is not None else n5
+        out[b].append((created, dead, top, bot, kind) if b else (created, dead, -bot, -top, kind))
+    for b in out:
+        out[b].sort(key=lambda p: p[0])
+    return out
 
 
 def run_side(mk: Market, cfg: Cfg, is_buy: bool, block: np.ndarray | None = None,
@@ -223,16 +261,23 @@ def run_side(mk: Market, cfg: Cfg, is_buy: bool, block: np.ndarray | None = None
             swept = s["ref_low"] is not None and s["low"] < s["ref_low"]
             if cfg.sweep and not swept:
                 continue
-            # swing high M5 terakhir yang sudah dikenal sebelum low terendah
             lo_i = s["low_i"]
-            k = next((k for k in range(lo_i - 1, max(s["arm_i"] - 40, 2), -1) if is_sh[k] and k + 2 <= i), None)
-            if k is None:
-                k0 = max(0, s["arm_i"] - 6)
-                k = k0 + int(np.argmax(H[k0:s["arm_i"] + 1]))
-            level = H[k]
-            s["ch_k"], s["ch_lvl"] = k, level   # level CHoCH yang sedang ditunggu (marker chart)
-            if i <= lo_i or C[i] <= level:
-                continue
+            if mk.trig != "frac":
+                # LuxAlgo: break internal searah di bar ini (CHoCH saja, atau CHoCH/BOS)
+                kind = mk.lux_brk[is_buy][i]
+                if i <= lo_i or kind == 0 or (mk.trig == "lux_choch" and kind != 2):
+                    continue
+                k, level = int(mk.lux_piv[is_buy][i]), mk.lux_lvl[is_buy][i]
+            else:
+                # swing high M5 terakhir yang sudah dikenal sebelum low terendah
+                k = next((k for k in range(lo_i - 1, max(s["arm_i"] - 40, 2), -1) if is_sh[k] and k + 2 <= i), None)
+                if k is None:
+                    k0 = max(0, s["arm_i"] - 6)
+                    k = k0 + int(np.argmax(H[k0:s["arm_i"] + 1]))
+                level = H[k]
+                s["ch_k"], s["ch_lvl"] = k, level   # level CHoCH yang sedang ditunggu (marker chart)
+                if i <= lo_i or C[i] <= level:
+                    continue
             if block is not None and block[i]:
                 continue                        # news: tunda entry
             chochs.append((k, level, i, s["poi"]))

@@ -23,7 +23,7 @@ echo   TRADING XAUUSD - akun DEMO
 echo ============================================================
 call :status_list
 echo ------------------------------------------------------------
-echo   1. Start semua  (swing, MA Cross, SMC, OB CHoCH, ORB XAU+ETH, dashboard)
+echo   1. Start semua  (swing, MA Cross, SMC, SMC Lux, OB CHoCH, ORB XAU+ETH, dashboard)
 echo   2. Stop semua   (posisi dan pending di MT5 TIDAK ditutup)
 echo   3. Buka dashboard di browser
 echo   4. Refresh status
@@ -63,6 +63,7 @@ echo Pastikan MT5 terbuka dan tombol "Algo Trading" menyala.
 call :launch intraday.swing_live "Swing" "intraday.swing_live"
 call :launch tg_signal.mac_live "Trend MA Cross" "tg_signal.mac_live"
 call :launch tg_signal.pro_live "SMC Top-Down" "tg_signal.pro_live --mode DEMO"
+call :launch tg_signal.prolux_live "SMC LuxAlgo" "tg_signal.prolux_live --mode DEMO"
 call :launch tg_signal.obc_live "OB CHoCH M3" "tg_signal.obc_live --mode DEMO"
 call :launch "--symbol XAUUSD" "ORB NY XAU" "tg_signal.orb_live --mode DEMO --symbol XAUUSD"
 call :launch "--symbol ETHUSD" "ORB NY ETH" "tg_signal.orb_live --mode DEMO --symbol ETHUSD"
@@ -82,12 +83,12 @@ exit /b
 
 :do_stop
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='cmd.exe'\" | Where-Object { $_.CommandLine -match 'ea-project\\start_\w+\.bat|trading\.bat. run' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { $_.CommandLine -match 'tg_signal\.(run_live|pro_live|obc_live|orb_live|mac_live|dashboard)|intraday\.swing_live' } | ForEach-Object { Write-Host ('  stop ' + ($_.CommandLine -split ' -m ')[-1] + '  (PID ' + $_.ProcessId + ')'); Stop-Process -Id $_.ProcessId -Force }"
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { $_.CommandLine -match 'tg_signal\.(run_live|pro_live|prolux_live|obc_live|orb_live|mac_live|dashboard)|intraday\.swing_live' } | ForEach-Object { Write-Host ('  stop ' + ($_.CommandLine -split ' -m ')[-1] + '  (PID ' + $_.ProcessId + ')'); Stop-Process -Id $_.ProcessId -Force }"
 echo   Semua program dihentikan.
 exit /b
 
 :status_list
-powershell -NoProfile -Command "$p = Get-CimInstance Win32_Process -Filter \"Name='python.exe'\"; foreach ($m in @('intraday.swing_live|Swing Donchian','tg_signal.mac_live|Trend MA Cross','tg_signal.pro_live|SMC Top-Down','tg_signal.obc_live|OB CHoCH M3','--symbol XAUUSD|ORB NY XAUUSD','--symbol ETHUSD|ORB NY ETHUSD','tg_signal.dashboard|Dashboard')) { $k,$n = $m.Split('|'); $x = $p | Where-Object { $_.CommandLine -like ('*' + $k + '*') } | Select-Object -First 1; if ($x) { Write-Host ('  [JALAN] ' + $n + '  sejak ' + $x.CreationDate.ToString('dd/MM HH:mm')) -ForegroundColor Green } else { Write-Host ('  [MATI ] ' + $n) -ForegroundColor Red } }"
+powershell -NoProfile -Command "$p = Get-CimInstance Win32_Process -Filter \"Name='python.exe'\"; foreach ($m in @('intraday.swing_live|Swing Donchian','tg_signal.mac_live|Trend MA Cross','tg_signal.pro_live|SMC Top-Down','tg_signal.prolux_live|SMC LuxAlgo','tg_signal.obc_live|OB CHoCH M3','--symbol XAUUSD|ORB NY XAUUSD','--symbol ETHUSD|ORB NY ETHUSD','tg_signal.dashboard|Dashboard')) { $k,$n = $m.Split('|'); $x = $p | Where-Object { $_.CommandLine -like ('*' + $k + '*') } | Select-Object -First 1; if ($x) { Write-Host ('  [JALAN] ' + $n + '  sejak ' + $x.CreationDate.ToString('dd/MM HH:mm')) -ForegroundColor Green } else { Write-Host ('  [MATI ] ' + $n) -ForegroundColor Red } }"
 exit /b
 
 :run

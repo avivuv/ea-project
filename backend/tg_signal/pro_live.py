@@ -3,6 +3,13 @@ Runner live strategi sendiri (pro_strategy, tanpa sinyal admin) di akun DEMO.
 
     python -m tg_signal.pro_live --mode DEMO     # order sungguhan di akun demo (magic PRO_MAGIC)
     python -m tg_signal.pro_live --mode LOG      # hanya catat setup, tanpa order
+    python -m tg_signal.prolux_live --mode DEMO  # varian LuxAlgo (= pro_live --variant lux, magic PROLUX_MAGIC)
+
+Varian (10 Des 2026):
+  base : POI M15 FVG/OB/IFVG (detectors/poi.py) + CHoCH fractal ±2 M5 — perilaku asli.
+  lux  : POI = OB internal LuxAlgo M15 + trigger CHoCH/BOS internal LuxAlgo M5 (detectors/luxalgo_smc.py),
+         sama dengan indikator MT5 SMC_LuxAlgo. Backtest lux_ab 2023–2026: PF 1.69, DD 6.9R, 114 trade.
+         Engine, filter, RR, news, dan aturan risiko lainnya identik dengan base.
 
 Konfigurasi (hasil backtest 13 Nov 2026, lihat pro_check.py):
   bias EMA50 H1 (kemiringan > 0.1 ATR) · POI M15 (FVG/OB/IFVG) · tanpa premium/discount · tanpa syarat sapuan ·
@@ -23,7 +30,9 @@ import csv
 import json
 import logging
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -38,9 +47,49 @@ CFG = ps.Cfg("ema", False, False, "fvg", 3.0, False, False, min_pb=1.0)
 # min_pb 1.0: pullback ke POI ≥ 1 ATR H1 (pro_pb_check 17 Nov 2026: PF 1.40/1.58 → 1.86/1.83, DD 20R → 12R)
 EMA_SPAN, BIAS_TF = 50, 60
 MIN_SLOPE = 0.1            # EMA50 H1 harus bergerak > 0.1 ATR / 3 bar (pro_sl_analysis: DD 34R → 16R di uji)
-HEARTBEAT = settings.DATA_DIR / "pro_heartbeat"
-STATE_PATH = settings.DATA_DIR / "pro_live_state.json"
-TRADES_PATH = settings.DATA_DIR / "pro_live_trades.csv"
+
+
+@dataclass(frozen=True)
+class Variant:
+    key: str
+    label: str
+    trig: str            # pro_strategy.Market(trig=)
+    poi: str             # pro_strategy.Market(poi=)
+    magic: int
+    lot: float
+    bars: int
+    prefix: str          # nama file di DATA_DIR: <prefix>_heartbeat, <prefix>_live_state.json, ...
+    pause: Path
+    comment: str
+    markers: bool        # tulis pro_poi.csv untuk indikator ProPOI (hanya base)
+
+    @property
+    def heartbeat(self) -> Path:
+        return settings.DATA_DIR / f"{self.prefix}_heartbeat"
+
+    @property
+    def state_path(self) -> Path:
+        return settings.DATA_DIR / f"{self.prefix}_live_state.json"
+
+    @property
+    def trades_path(self) -> Path:
+        return settings.DATA_DIR / f"{self.prefix}_live_trades.csv"
+
+    @property
+    def log_name(self) -> str:
+        return f"{self.prefix}_live.log"
+
+
+VARIANTS = {
+    "base": Variant("base", "PRO", "frac", "ours", settings.PRO_MAGIC, settings.PRO_LOT, settings.PRO_BARS,
+                    "pro", settings.PAUSE_PRO, "pro", True),
+    "lux": Variant("lux", "PROLUX", "lux_any", "lux_ob", settings.PROLUX_MAGIC, settings.PROLUX_LOT,
+                   settings.PROLUX_BARS, "prolux", settings.PAUSE_PROLUX, "prolux", False),
+}
+# kompatibilitas (dipakai modul lain / dashboard)
+HEARTBEAT = VARIANTS["base"].heartbeat
+STATE_PATH = VARIANTS["base"].state_path
+TRADES_PATH = VARIANTS["base"].trades_path
 CHOCH_SHOW_BARS = 288          # marker CHoCH M5 yang ditampilkan: 24 jam terakhir
 CHOCH_SHOW_MAX = 8             # maks per arah
 LOOP_SEC = 5
@@ -60,20 +109,20 @@ def news_block(index: pd.DatetimeIndex, events: list[datetime], minutes: float) 
 
 
 class ProTrader:
-    def __init__(self, ex: MT5Executor, mode: str):
-        self.ex, self.mode = ex, mode
+    def __init__(self, ex: MT5Executor, mode: str, v: Variant = VARIANTS["base"]):
+        self.ex, self.mode, self.v = ex, mode, v
         self.state = {"live": {}, "used": []}
-        if STATE_PATH.exists():
-            self.state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        if v.state_path.exists():
+            self.state = json.loads(v.state_path.read_text(encoding="utf-8"))
         self.last_bar = None
 
     def save(self) -> None:
         self.state["used"] = self.state["used"][-500:]
-        STATE_PATH.write_text(json.dumps(self.state, indent=1, default=str), encoding="utf-8")
+        self.v.state_path.write_text(json.dumps(self.state, indent=1, default=str), encoding="utf-8")
 
     # ── tiap bar M5 baru ────────────────────────────────────────────────────
     def on_bar(self) -> None:
-        df = self.ex.rates_df("M5", settings.PRO_BARS)
+        df = self.ex.rates_df("M5", self.v.bars)
         bar_t = df.index[-1]
         if bar_t == self.last_bar:
             return
@@ -89,7 +138,7 @@ class ProTrader:
         in_news = any(abs((now - e).total_seconds()) <= settings.PRO_NEWS_MIN * 60 for e in events)
 
         self.sync(df, in_news)
-        mk = ps.Market(df, EMA_SPAN, BIAS_TF, MIN_SLOPE)
+        mk = ps.Market(df, EMA_SPAN, BIAS_TF, MIN_SLOPE, trig=self.v.trig, poi=self.v.poi)
         finals = {}
         for is_buy in (True, False):
             d = "BUY" if is_buy else "SELL"
@@ -102,11 +151,13 @@ class ProTrader:
                 sg = 1 if is_buy else -1
                 lo, hi = sorted((sg * p[2], sg * p[3]))
                 log.info("%s ARMED: harga menyentuh POI M15 %s %.2f–%.2f (bias EMA50 H1 searah), "
-                         "tunggu CHoCH M5", d, p[4], lo, hi)
+                         "tunggu %s M5", d, p[4], lo, hi,
+                         "CHoCH" if self.v.trig == "frac" else "CHoCH/BOS internal LuxAlgo")
             for k, lvl, ci, p in final.get("chochs", []):
                 if ci == last_i:
                     sg = 1 if is_buy else -1
-                    log.info("%s CHoCH M5: close %s %s %.2f (swing %s WIB) · POI M15 %s", d,
+                    log.info("%s %s M5: close %s %s %.2f (swing %s WIB) · POI M15 %s", d,
+                             "CHoCH" if self.v.trig == "frac" else "BREAK internal LuxAlgo",
                              "di atas" if is_buy else "di bawah", "swing high" if is_buy else "swing low",
                              sg * lvl, (pd.Timestamp(mk.t[k]) + pd.Timedelta(hours=7)).strftime("%d/%m %H:%M"),
                              p[4])
@@ -114,6 +165,8 @@ class ProTrader:
                 continue
             self.maybe_order(d, is_buy, mk, st, s, last_i, in_news, tick)
         self.save()
+        if not self.v.markers:
+            return
         try:
             self.export_markers(mk, finals, tick)
         except Exception:
@@ -182,7 +235,7 @@ class ProTrader:
         p = s["poi"]
         info = (f"{d} {kind} @ {price:.2f} SL {sl:.2f} TP {tp:.2f} (risiko {risk / settings.PIP_SIZE:.0f} pips) "
                 f"| POI M15 {p[4]}")
-        if in_news or settings.is_paused(settings.PAUSE_PRO):
+        if in_news or settings.is_paused(self.v.pause):
             log.info("SETUP DILEWATI (%s): %s", "news" if in_news else "PAUSE", info)
             return
         # pending yang harganya sudah terlewati → market (simulasi juga akan terisi di open berikutnya)
@@ -200,9 +253,9 @@ class ProTrader:
         if self.mode == "DEMO":
             try:
                 if kind == "LIMIT":
-                    rec["ticket"] = self.ex.place_limit(d, settings.PRO_LOT, price, sl, tp, comment="pro")
+                    rec["ticket"] = self.ex.place_limit(d, self.v.lot, price, sl, tp, comment=self.v.comment)
                 else:
-                    f = self.ex.open_market_at(d, settings.PRO_LOT, sl, tp, comment="pro")
+                    f = self.ex.open_market_at(d, self.v.lot, sl, tp, comment=self.v.comment)
                     rec.update(ticket=f.ticket, price=f.price)
             except RuntimeError as e:
                 log.error("ORDER GAGAL %s: %s", info, e)
@@ -268,13 +321,13 @@ class ProTrader:
             else:
                 return
             usd = round(sg * (exit_px - rec["price"]) / settings.PIP_SIZE * settings.USD_PER_PIP_001
-                        * settings.PRO_LOT / 0.01, 2)
+                        * self.v.lot / 0.01, 2)
             when = datetime.now(timezone.utc)
         r = round((1 if d == "BUY" else -1) * (exit_px - rec["price"]) / rec["risk"], 2)
         log.info("TUTUP %s %s → %s %+.2fR (%+.2f USD) | entry %.2f exit %.2f", rec["ticket"] or "paper", d, why,
                  r, usd, rec["price"], exit_px)
-        new = not TRADES_PATH.exists()
-        with TRADES_PATH.open("a", newline="", encoding="utf-8") as f:
+        new = not self.v.trades_path.exists()
+        with self.v.trades_path.open("a", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             if new:
                 w.writerow(["mode", "ticket", "dir", "placed", "closed", "entry", "sl", "tp", "exit", "R", "usd",
@@ -284,26 +337,28 @@ class ProTrader:
         del self.state["live"][d]
 
 
-def main() -> None:
+def main(default_variant: str = "base") -> None:
     ap = argparse.ArgumentParser(description="Runner live strategi sendiri (akun demo)")
     ap.add_argument("--mode", default="DEMO", choices=("LOG", "DEMO"))
+    ap.add_argument("--variant", default=default_variant, choices=tuple(VARIANTS))
     args = ap.parse_args()
+    v = VARIANTS[args.variant]
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
                         handlers=[logging.StreamHandler(),
-                                  logging.FileHandler(settings.DATA_DIR / "pro_live.log", encoding="utf-8")])
-    ex = MT5Executor(magic=settings.PRO_MAGIC)
+                                  logging.FileHandler(settings.DATA_DIR / v.log_name, encoding="utf-8")])
+    ex = MT5Executor(magic=v.magic)
     ex.connect()
     st = ex.status()
     if args.mode == "DEMO" and not st["algo_trading"]:
         raise SystemExit("Tombol 'Algo Trading' di MT5 masih MATI — nyalakan dulu.")
-    log.info("PRO %s login %s (demo=%s) saldo %.2f | %s bias EMA%d H1 slope>%g ATR | lot %s | magic %s | news ±%g mnt",
-             args.mode, st["login"], st["demo"], st["balance"], CFG.name, EMA_SPAN, MIN_SLOPE, settings.PRO_LOT,
-             settings.PRO_MAGIC, settings.PRO_NEWS_MIN)
-    trader = ProTrader(ex, args.mode)
+    log.info("%s %s login %s (demo=%s) saldo %.2f | %s trig=%s poi=%s bias EMA%d H1 slope>%g ATR | lot %s | "
+             "magic %s | news ±%g mnt", v.label, args.mode, st["login"], st["demo"], st["balance"], CFG.name,
+             v.trig, v.poi, EMA_SPAN, MIN_SLOPE, v.lot, v.magic, settings.PRO_NEWS_MIN)
+    trader = ProTrader(ex, args.mode, v)
     try:
         while True:
-            HEARTBEAT.touch()
+            v.heartbeat.touch()
             try:
                 if msg := ex.ensure_connected():
                     log.warning(msg)
