@@ -45,6 +45,12 @@ $py = "C:\laragon\bin\python\python-3.10\python.exe"
 & $py -m tg_signal.dashboard               # monitoring http://127.0.0.1:8080 (tiap tab metode: download jurnal .xlsx)
 & $py -m tg_signal.method_journal --group pro --from 2026-11-11  # jurnal swing|mac|pro|obc|orb|manual (trade MT5 + log runner)
 & $py -m tg_signal.manual_journal list     # Entry Manual (magic 990099): catatan alasan entry per ticket
+& $py -m tg_signal.manual_brief --notify   # brief trading manual (hanya baca): bias H1, zona, news, batas loss → data/briefs/
+```
+Trading manual (magic 0 + 990099) mengikuti [docs/manual/TRADING_PLAN.md](../../docs/manual/TRADING_PLAN.md)
+(jadwal brief 06:00/13:30/21:00 WIB, larangan 12:00–13:59 & ±60 mnt news, bias H1 flat = tidak trading, maks 2 loss/hari).
+Task Windows "EA Manual Brief" menjalankan brief; daftar ulang: `powershell -File tg_signal/scripts/register_brief_task.ps1`.
+```powershell
 ```
 Indikator SMC LuxAlgo: port Python `detectors/luxalgo_smc.py` (backtest A/B: `python -m tg_signal.lux_ab [obc]`)
 dan port MT5 `mt5/SMC_LuxAlgo.mq5` (+ EMA 50/200 M15 multi-timeframe & label tren; salin ke `MQL5/Indicators` terminal demo, compile:
