@@ -38,6 +38,7 @@ WINDOWS = [("Asia", 6 * 60, 12 * 60), ("London", 14 * 60, 19 * 60 + 30), ("NY", 
 @dataclass
 class Brief:
     now_wib: datetime
+    bias: int = 0
     lines: list[str] = field(default_factory=list)
     stop: list[str] = field(default_factory=list)     # alasan TIDAK TRADING
     warn: list[str] = field(default_factory=list)
@@ -135,7 +136,7 @@ def session_now(now_wib: datetime) -> str:
     return "di luar jendela entry"
 
 
-def build(now_utc: datetime) -> Brief:
+def build(now_utc: datetime, detail: bool = False) -> Brief:
     now_wib = (now_utc + WIB).replace(tzinfo=None)
     b = Brief(now_wib)
     tick = mt5.symbol_info_tick(SYM)
@@ -150,6 +151,7 @@ def build(now_utc: datetime) -> Brief:
     # ── bias H1 ──
     h1 = rates(mt5.TIMEFRAME_H1, 3000)
     bias, hb = h1_bias(h1)
+    b.bias = bias
     b.add()
     b.add("## 1. Bias H1 (filter boleh/tidak trading)")
     b.add(f"- close H1 {hb['close']:.2f} · EMA50 {hb['e50']:.2f} · EMA200 {hb['e200']:.2f} · "
@@ -238,6 +240,27 @@ def build(now_utc: datetime) -> Brief:
         who = EA_NAMES.get(o.magic, "MANUAL" if o.magic in MANUAL_MAGICS else f"magic {o.magic}")
         b.add(f"- pending {who} {o.symbol} type {o.type} @ {o.price_open:.2f}")
 
+    if detail:
+        b.add()
+        b.add("## 7. Detail (untuk menyusun rencana)")
+        d1 = rates(mt5.TIMEFRAME_D1, 4)
+        for t, row in d1.iterrows():
+            b.add(f"- D1 {wib(t)}: O {row.open:.2f} H {row.high:.2f} L {row.low:.2f} C {row.close:.2f}")
+        for ev in r_h1.events[-5:]:
+            b.add(f"- H1 {wib(h1.index[ev.i])} {ev.scope} {ev.kind} {'↑' if ev.dir == lux.BULLISH else '↓'} {ev.level:.2f}")
+        b.add(f"- H1 strong/weak high {r_h1.trail_top[-1]:.2f} · low {r_h1.trail_bottom[-1]:.2f}")
+        r3 = lux.compute(m3)
+        i3 = len(m3) - 1
+        for z in r3.active_obs(i3, "internal", 6):
+            b.add(f"- M3 OB {'bull' if z.bias == 1 else 'bear'} {min(z.top, z.bottom):.2f}–{max(z.top, z.bottom):.2f} ({wib(m3.index[z.created])})")
+        for z in r3.active_fvgs(i3)[:4]:
+            b.add(f"- M3 FVG {'bull' if z.bias == 1 else 'bear'} {min(z.top, z.bottom):.2f}–{max(z.top, z.bottom):.2f} ({wib(m3.index[z.created])})")
+        for z in r_h1.active_obs(len(h1) - 1, "internal", 4):
+            b.add(f"- H1 OB internal {'bull' if z.bias == 1 else 'bear'} {min(z.top, z.bottom):.2f}–{max(z.top, z.bottom):.2f} ({wib(h1.index[z.created])})")
+        last = m15.tail(8)
+        b.add("- M15 8 bar terakhir (WIB, O/H/L/C): " + "; ".join(
+            f"{(t + WIB):%H:%M} {r.open:.1f}/{r.high:.1f}/{r.low:.1f}/{r.close:.1f}" for t, r in last.iterrows()))
+
     # ── keputusan ──
     sess = session_now(now_wib)
     if sess.startswith("pra-London"):
@@ -274,6 +297,7 @@ def notify(title: str, body: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Brief trading manual XAUUSD (hanya baca, tanpa order)")
     ap.add_argument("--notify", action="store_true", help="tampilkan notifikasi Windows")
+    ap.add_argument("--detail", action="store_true", help="tambah detail D1/H1/M3 untuk menyusun rencana")
     a = ap.parse_args()
     if not mt5.initialize(path=settings.MT5_TERMINAL_PATH):
         raise SystemExit(f"MT5 gagal: {mt5.last_error()}")
@@ -282,7 +306,7 @@ def main() -> None:
         if acc is None or acc.trade_mode != 0:
             raise SystemExit("terminal bukan akun demo — brief dibatalkan")
         now_utc = datetime.now(timezone.utc)
-        b = build(now_utc)
+        b = build(now_utc, a.detail)
     finally:
         mt5.shutdown()
     text = "\n".join(b.lines) + "\n"

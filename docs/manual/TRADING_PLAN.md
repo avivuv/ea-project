@@ -77,10 +77,38 @@ Akun demo memakai mode **hedging** dan setiap EA hanya mengelola posisi dengan m
 Karena itu posisi manual **tidak dipengaruhi** posisi EA dan tidak perlu disesuaikan dengan EA.
 Arah posisi EA tidak dipakai sebagai syarat entry manual.
 
-## 7. Brief otomatis (scheduler)
+## 7. Sesi otomatis (scheduler)
 
-`python -m tg_signal.manual_brief` dijalankan Windows Task Scheduler (task `EA Manual Brief`)
-Senin–Jumat jam 06:00, 13:30, 21:00 WIB. Script ini hanya membaca data dan tidak membuka order. Isinya:
+Task Windows **`EA Manual Session`** (Senin–Jumat 06:00, 13:30, 21:00 WIB) menjalankan
+`backend/tg_signal/scripts/manual_session.ps1`:
+1. brief + notifikasi (di bawah);
+2. **Claude Code headless** menganalisa dengan dua layer:
+   - **Layer 1, plan:** zona LuxAlgo searah bias H1, sesuai §3.
+   - **Layer 2, penilaian trader di luar indikator:** konteks D1/H4, liquidity, round number, extension,
+     perilaku sesi, hari Jumat. Layer ini bisa memveto, memperbaiki level, atau mengusulkan setup
+     **`DISKRESI`**, yang boleh melawan bias H1;
+3. kalau valid, watcher Entry Manual langsung dipasang (`tg_signal/manual_watch.py`, magic 990099) tanpa konfirmasi
+   (izin user 11 Des 2026). Kalau tidak valid, keputusannya dicatat di jurnal. Hasil akhir dikirim sebagai notifikasi
+   "Sesi … – Claude", dan log lengkap disimpan di `data/sessions/`.
+
+Aturan keras **dipaksa kode** (`manual_watch.py`), bukan hanya prompt:
+- hanya akun demo
+- jendela entry
+- bias H1 searah (kecuali `DISKRESI`)
+- brief tidak ⛔
+- maksimal 2 loss
+- news ±60 menit
+- risiko 3–18 dan TP2 ≥ 1.5R
+- lot 0.01 + 0.02
+- satu watcher aktif
+
+Claude headless hanya boleh memakai `./manual.sh` (brief, check, start, status, stop, note) dan Read.
+Setup `PLAN` vs `DISKRESI` dicatat terpisah di jurnal supaya bisa dibandingkan setelah beberapa minggu.
+
+Kendali: `./manual.sh status`, `./manual.sh stop --why "..."`; matikan sesi otomatis:
+`Disable-ScheduledTask -TaskName "EA Manual Session"`.
+
+Brief `python -m tg_signal.manual_brief` hanya membaca data dan tidak membuka order. Isinya:
 - harga, bias H1 (EMA50 + slope), status FLAT/BUY/SELL
 - EMA 50/200 dan struktur LuxAlgo M15 & M3
 - zona OB/FVG M15 & OB swing H1 searah bias yang terdekat
@@ -92,7 +120,7 @@ Hasil: `backend/tg_signal/data/briefs/brief_YYYYMMDD_HHMM.md` (gitignored) + not
 Brief ini **bukan sinyal**. Kalau statusnya BOLEH, kamu atau Claude tetap menulis rencana (§3) sebelum entry.
 
 Atur ulang task: `powershell -File backend/tg_signal/scripts/register_brief_task.ps1`.
-Hapus: `Unregister-ScheduledTask -TaskName "EA Manual Brief"`.
+Hapus: `Unregister-ScheduledTask -TaskName "EA Manual Session"`.
 
 ## 8. Dasar data
 

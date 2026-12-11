@@ -158,6 +158,19 @@ async def get_upcoming_events(pair: str) -> str:
 # ── Versi sinkron untuk filter news live (feed JSON: jam sudah berzona waktu, tanpa ambiguitas) ──
 JSON_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 _sync_cache: dict = {}
+# cache disk dipakai bersama semua proses (runner, brief, watcher) agar feed tidak kena 429 Too Many Requests
+_DISK_CACHE = __import__("pathlib").Path(__file__).resolve().parent.parent / "data" / "ff_calendar_thisweek.json"
+
+
+def _load_disk(max_age_sec: float | None):
+    import json
+    try:
+        age = time.time() - _DISK_CACHE.stat().st_mtime
+        if max_age_sec is not None and age > max_age_sec:
+            return None
+        return json.loads(_DISK_CACHE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def high_impact_times(currencies: set[str] | None = None, max_age_sec: int = CACHE_SECONDS) -> list[datetime]:
@@ -166,14 +179,23 @@ def high_impact_times(currencies: set[str] | None = None, max_age_sec: int = CAC
     currencies = currencies or {"USD"}
     now = time.time()
     if _sync_cache.get("ts") is None or now - _sync_cache["ts"] > max_age_sec:
-        try:
-            resp = httpx.get(JSON_URL, timeout=15, headers=HEADERS, follow_redirects=True)
-            resp.raise_for_status()
-            _sync_cache["events"] = resp.json()
-            log.info(f"[ForexCalendar] {len(_sync_cache['events'])} event minggu ini diambil")
-        except Exception as exc:
-            log.warning(f"[ForexCalendar] fetch JSON gagal: {exc}")
-            _sync_cache.setdefault("events", [])
+        disk = _load_disk(max_age_sec)
+        if disk is not None:
+            _sync_cache["events"] = disk
+        else:
+            try:
+                resp = httpx.get(JSON_URL, timeout=15, headers=HEADERS, follow_redirects=True)
+                resp.raise_for_status()
+                _sync_cache["events"] = resp.json()
+                log.info(f"[ForexCalendar] {len(_sync_cache['events'])} event minggu ini diambil")
+                try:
+                    _DISK_CACHE.write_text(resp.text, encoding="utf-8")
+                except OSError:
+                    pass
+            except Exception as exc:
+                log.warning(f"[ForexCalendar] fetch JSON gagal: {exc}")
+                old = _load_disk(None)          # cache disk lama (minggu yang sama) lebih baik dari kosong
+                _sync_cache["events"] = old if old is not None else _sync_cache.get("events", [])
         _sync_cache["ts"] = now
     out = []
     for e in _sync_cache.get("events", []):

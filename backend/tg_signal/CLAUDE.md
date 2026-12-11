@@ -49,9 +49,9 @@ $py = "C:\laragon\bin\python\python-3.10\python.exe"
 ```
 Trading manual (magic 0 + 990099) mengikuti [docs/manual/TRADING_PLAN.md](../../docs/manual/TRADING_PLAN.md)
 (jadwal brief 06:00/13:30/21:00 WIB, larangan 12:00–13:59 & ±60 mnt news, bias H1 flat = tidak trading, maks 2 loss/hari).
-Task Windows "EA Manual Brief" menjalankan brief; daftar ulang: `powershell -File tg_signal/scripts/register_brief_task.ps1`.
-```powershell
-```
+Task Windows "EA Manual Session" (06:00/13:30/21:00 WIB) = brief → Claude headless (`scripts/manual_session.ps1`,
+prompt `scripts/manual_session_prompt.md`) → watcher `manual_watch.py` (aturan plan dipaksa di kode; tag PLAN/DISKRESI).
+Perintah sesi: `./manual.sh brief|check|start|status|stop|note`. Daftar ulang task: `powershell -File tg_signal/scripts/register_brief_task.ps1`.
 Indikator SMC LuxAlgo: port Python `detectors/luxalgo_smc.py` (backtest A/B: `python -m tg_signal.lux_ab [obc]`)
 dan port MT5 `mt5/SMC_LuxAlgo.mq5` (+ EMA 50/200 M15 multi-timeframe & label tren; salin ke `MQL5/Indicators` terminal demo, compile:
 `MetaEditor64.exe /compile:SMC_LuxAlgo.mq5 /log:SMC_LuxAlgo.log`). Logika keduanya identik.
